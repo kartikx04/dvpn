@@ -1,0 +1,745 @@
+openapi: 3.0.3
+info:
+  title: Decentralized VPN API
+  description: >
+    OpenAPI 3.0 spec for the decentralized, tokenized VPN backend.
+    All request/response JSON fields use lowerCamelCase.
+  version: "1.0.0"
+servers:
+  - url: "http://localhost:8080/api/v1"
+    description: Local development
+tags:
+  - name: auth
+    description: User registration & authentication
+  - name: users
+    description: User management & consumption
+  - name: nodes
+    description: Node (provider) registration & management
+  - name: bandwidth
+    description: Bandwidth requests, assignments, usage reporting
+  - name: tokens
+    description: Token minting, transfer, balance, pricing
+  - name: external
+    description: External provider integration / bridging
+  - name: system
+    description: Health, metrics, monitoring
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+
+    # --- Auth/User ---
+    RegisterRequest:
+      type: object
+      required: [username, password, walletAddress]
+      properties:
+        username:
+          type: string
+          example: "alice"
+        password:
+          type: string
+          example: "S3cureP@ss!"
+        walletAddress:
+          type: string
+          example: "0xAbC123...789"
+    RegisterResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          example: "user_01bb"
+        username:
+          type: string
+          example: "alice"
+        walletAddress:
+          type: string
+          example: "0xAbC123...789"
+        createdAt:
+          type: string
+          format: date-time
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        expiresIn:
+          type: integer
+          example: 3600
+
+    UserSummary:
+      type: object
+      properties:
+        userId:
+          type: string
+        username:
+          type: string
+        walletAddress:
+          type: string
+        tokenBalance:
+          type: number
+          format: double
+          example: 123.45
+
+    # --- Node / Provider ---
+    NodeRegisterRequest:
+      type: object
+      required: [nodeId, multiaddr, publicKey, capacityMbps]
+      properties:
+        nodeId:
+          type: string
+          example: "node_xyz_01"
+        multiaddr:
+          type: string
+          description: libp2p multiaddr or reachable address
+          example: "/ip4/203.0.113.10/tcp/4001"
+        publicKey:
+          type: string
+          description: WireGuard or node public key
+          example: "wgpubkey:AbC123..."
+        capacityMbps:
+          type: number
+          example: 100
+        pricePerMb:
+          type: number
+          example: 0.01
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+    NodeRegisterResponse:
+      type: object
+      properties:
+        registered:
+          type: boolean
+          example: true
+        nodeId:
+          type: string
+        message:
+          type: string
+
+    NodeInfo:
+      type: object
+      properties:
+        nodeId:
+          type: string
+        multiaddr:
+          type: string
+        capacityMbps:
+          type: number
+        availableMbps:
+          type: number
+        pricePerMb:
+          type: number
+        uptimePercent:
+          type: number
+          example: 99.5
+        lastSeen:
+          type: string
+          format: date-time
+
+    NodeStatusUpdate:
+      type: object
+      required: [nodeId, availableMbps, uptimePercent]
+      properties:
+        nodeId:
+          type: string
+        availableMbps:
+          type: number
+        uptimePercent:
+          type: number
+
+    # --- Bandwidth flows ---
+    BandwidthRequest:
+      type: object
+      required: [userId, requestedMb]
+      properties:
+        userId:
+          type: string
+        requestedMb:
+          type: number
+          description: requested total data in MB
+          example: 500
+        maxSpendTokens:
+          type: number
+          description: maximum tokens user is willing to spend
+          example: 50
+        preferredNodes:
+          type: array
+          items:
+            type: string
+          description: optional list of nodeIds preferred
+    BandwidthAssignment:
+      type: object
+      properties:
+        assignmentId:
+          type: string
+          example: "assign_20250915_01"
+        userId:
+          type: string
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignedProvider'
+        totalEstimatedTokens:
+          type: number
+          example: 25
+        peakInfo:
+          $ref: '#/components/schemas/PeakInfo'
+        createdAt:
+          type: string
+          format: date-time
+
+    AssignedProvider:
+      type: object
+      properties:
+        nodeId:
+          type: string
+        allocatedMb:
+          type: number
+        pricePerMb:
+          type: number
+        multiaddr:
+          type: string
+
+    UsageReport:
+      type: object
+      required: [assignmentId, nodeId, userId, consumedMb, startTime, endTime, receiptSignature]
+      properties:
+        assignmentId:
+          type: string
+        nodeId:
+          type: string
+        userId:
+          type: string
+        consumedMb:
+          type: number
+          example: 120.5
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        receiptSignature:
+          type: string
+          description: signed receipt by the provider (base64 or hex)
+    UsageReportResponse:
+      type: object
+      properties:
+        accepted:
+          type: boolean
+        txHash:
+          type: string
+          nullable: true
+        message:
+          type: string
+
+    # --- Tokens & pricing ---
+    TokenMintRequest:
+      type: object
+      required: [to, amount]
+      properties:
+        to:
+          type: string
+          description: wallet address or userId mapped on server
+        amount:
+          type: number
+          example: 1000
+        reason:
+          type: string
+          example: "initialAirDrop"
+    TokenMintResponse:
+      type: object
+      properties:
+        minted:
+          type: boolean
+        txHash:
+          type: string
+
+    TokenTransferRequest:
+      type: object
+      required: [from, to, amount]
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+        amount:
+          type: number
+          example: 10
+        memo:
+          type: string
+          example: "payment for 120MB"
+    TokenTransferResponse:
+      type: object
+      properties:
+        txHash:
+          type: string
+        success:
+          type: boolean
+
+    BalanceResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+        walletAddress:
+          type: string
+        tokenBalance:
+          type: number
+          example: 432.5
+
+    PeakInfo:
+      type: object
+      properties:
+        isPeak:
+          type: boolean
+        peakWindow:
+          type: string
+          description: human-readable window or rule that triggered (e.g., "weekdays 18:00-23:00")
+        demandRatio:
+          type: number
+          description: consumers / providers
+          example: 1.7
+        multiplier:
+          type: number
+          example: 1.5
+
+    # --- External providers ---
+    ExternalProvider:
+      type: object
+      properties:
+        providerId:
+          type: string
+        vendorName:
+          type: string
+        pricePerMb:
+          type: number
+        capacityMbps:
+          type: number
+        contactEndpoint:
+          type: string
+    ExternalBridgeRequest:
+      type: object
+      required: [assignmentId, providerId, amountMb]
+      properties:
+        assignmentId:
+          type: string
+        providerId:
+          type: string
+        amountMb:
+          type: number
+
+    # --- System ---
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "ok"
+        uptimeSeconds:
+          type: number
+        nodeCount:
+          type: integer
+        pendingAssignments:
+          type: integer
+
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "Unauthorized"
+
+paths:
+
+  # ---------- AUTH ----------
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        "400":
+          description: Bad request
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Obtain JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+
+  # ---------- USER ----------
+  /users/{userId}:
+    get:
+      tags: [users]
+      summary: Get user summary (balance & profile)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: User info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSummary'
+        "404":
+          description: Not found
+
+  # ---------- NODES ----------
+  /nodes/register:
+    post:
+      tags: [nodes]
+      summary: Register a provider node
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NodeRegisterRequest'
+      responses:
+        "201":
+          description: Node registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeRegisterResponse'
+        "400":
+          description: Bad request
+
+  /nodes/{nodeId}:
+    get:
+      tags: [nodes]
+      summary: Get node info
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Node info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeInfo'
+        "404":
+          description: Not found
+
+  /nodes/{nodeId}/status:
+    post:
+      tags: [nodes]
+      summary: Update node status (available capacity, uptime)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NodeStatusUpdate'
+      responses:
+        "200":
+          description: Status accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted:
+                    type: boolean
+                    example: true
+
+  # ---------- BANDWIDTH REQUEST / ASSIGN ----------
+  /bandwidth/request:
+    post:
+      tags: [bandwidth]
+      summary: User requests bandwidth (MB)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BandwidthRequest'
+      responses:
+        "202":
+          description: Assignment created (or queued)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BandwidthAssignment'
+        "402":
+          description: Payment required / insufficient tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "insufficientTokens"
+                  requiredTokens:
+                    type: number
+                    example: 75
+
+  /bandwidth/assignments/{assignmentId}:
+    get:
+      tags: [bandwidth]
+      summary: Get assignment details (providers assigned, total estimate)
+      parameters:
+        - name: assignmentId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Assignment info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BandwidthAssignment'
+        "404":
+          description: Not found
+
+  /bandwidth/usage/report:
+    post:
+      tags: [bandwidth]
+      summary: Provider reports usage (signed receipt)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsageReport'
+      responses:
+        "200":
+          description: Usage accepted; optionally triggers settlement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageReportResponse'
+        "400":
+          description: Invalid receipt/signature
+
+  # ---------- TOKENS ----------
+  /tokens/mint:
+    post:
+      tags: [tokens]
+      summary: Mint tokens to a wallet/user (admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenMintRequest'
+      responses:
+        "200":
+          description: Mint result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenMintResponse'
+        "403":
+          description: Forbidden
+
+  /tokens/transfer:
+    post:
+      tags: [tokens]
+      summary: Transfer tokens between users (on-chain or internal)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenTransferRequest'
+      responses:
+        "200":
+          description: Transfer accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenTransferResponse'
+
+  /tokens/balance/{userId}:
+    get:
+      tags: [tokens]
+      summary: Get token balance for a user
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Balance info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceResponse'
+
+  /pricing/current:
+    get:
+      tags: [tokens]
+      summary: Get current dynamic pricing & peak info
+      responses:
+        "200":
+          description: Current pricing
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  basePricePerMb:
+                    type: number
+                    example: 0.01
+                  peakInfo:
+                    $ref: '#/components/schemas/PeakInfo'
+                  computedPricePerMb:
+                    type: number
+                    example: 0.015
+
+  # ---------- EXTERNAL PROVIDERS ----------
+  /external/providers:
+    get:
+      tags: [external]
+      summary: List configured external providers (third-party)
+      responses:
+        "200":
+          description: External providers list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExternalProvider'
+
+  /external/providers/{providerId}/bridge:
+    post:
+      tags: [external]
+      summary: Request bridging capacity from external provider for an assignment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalBridgeRequest'
+      responses:
+        "200":
+          description: Bridge accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bridgeId:
+                    type: string
+                  providerId:
+                    type: string
+                  allocatedMb:
+                    type: number
+
+  # ---------- SYSTEM / MONITORING ----------
+  /health:
+    get:
+      tags: [system]
+      summary: System health check
+      responses:
+        "200":
+          description: Health info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /metrics:
+    get:
+      tags: [system]
+      summary: Prometheus-compatible metrics endpoint (plaintext)
+      responses:
+        "200":
+          description: Metrics (text)
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "# HELP dvpn_active_nodes Number of active nodes\n# TYPE dvpn_active_nodes gauge\n..."
